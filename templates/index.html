@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>台股 AI 技術分析</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <main class="container py-4 py-lg-5">
+    <section class="page-header mb-4">
+      <p class="text-uppercase small fw-semibold text-primary mb-2">Taiwan Stock Technical AI</p>
+      <h1 class="display-6 fw-bold mb-2">台股 AI 技術分析</h1>
+      <p class="text-secondary mb-0">輸入股票代號，系統會依選擇期間抓取日 K，並產生加權技術評分與簡易回測。</p>
+    </section>
+
+    <section class="analysis-panel mb-4">
+      <form method="post" class="row g-3 align-items-end">
+        <div class="col-12 col-md-6">
+          <label for="stock_code" class="form-label">股票代號</label>
+          <input id="stock_code" name="stock_code" type="text" class="form-control form-control-lg" placeholder="例如 2330" value="{{ stock_code }}" required>
+        </div>
+        <div class="col-12 col-md-3">
+          <label for="selected_period" class="form-label">回測資料期間</label>
+          <select id="selected_period" name="period" class="form-select form-select-lg">
+            <option value="1y" {% if selected_period == "1y" %}selected{% endif %}>最近 1 年</option>
+            <option value="2y" {% if selected_period == "2y" %}selected{% endif %}>最近 2 年</option>
+            <option value="5y" {% if selected_period == "5y" %}selected{% endif %}>最近 5 年</option>
+          </select>
+        </div>
+        <div class="col-12 col-md-3 d-grid">
+          <button class="btn btn-primary btn-lg" type="submit">分析</button>
+        </div>
+      </form>
+    </section>
+
+    {% if error %}
+      <div class="alert alert-danger">{{ error }}</div>
+    {% endif %}
+
+    {% if result %}
+      <section class="score-grid mb-4">
+        <div class="score-card">
+          <span class="score-label">最終技術總分</span>
+          <strong class="score-value {{ result.total_color_class }}">{{ result.total_score }}</strong>
+        </div>
+        <div class="score-card">
+          <span class="score-label">分數區間解讀</span>
+          <strong class="score-meta {{ result.total_color_class }}">{{ result.total_label }}</strong>
+        </div>
+        <div class="score-card">
+          <span class="score-label">原始加權分數</span>
+          <strong class="score-meta">{{ result.base_score }}</strong>
+        </div>
+        <div class="score-card">
+          <span class="score-label">風險扣分</span>
+          <strong class="score-meta score-red">-{{ result.penalty_total }}</strong>
+        </div>
+        <div class="score-card">
+          <span class="score-label">投資訊號</span>
+          <strong class="signal signal-{{ result.signal|lower }}">{{ result.signal }}</strong>
+        </div>
+        <div class="score-card">
+          <span class="score-label">股票代號</span>
+          <strong class="score-meta">{{ result.symbol }}</strong>
+        </div>
+        <div class="score-card">
+          <span class="score-label">最新收盤價</span>
+          <strong class="score-meta">{{ "%.2f"|format(result.latest.Close) }}</strong>
+        </div>
+      </section>
+
+      <section class="content-block market-panel mb-4">
+        <div class="d-flex flex-column flex-md-row justify-content-between gap-2 mb-3">
+          <div>
+            <h2 class="h5 fw-bold mb-1">大盤環境</h2>
+            <p class="text-secondary small mb-0">同步參考台股加權指數 ^TWII 的技術環境。</p>
+          </div>
+        </div>
+
+        {% if market_error %}
+          <div class="alert alert-warning mb-0">{{ market_error }}</div>
+        {% elif market_result %}
+          <div class="market-grid mb-3">
+            <div class="market-item">
+              <span class="score-label">大盤代號</span>
+              <strong class="market-value">{{ market_result.symbol }}</strong>
+            </div>
+            <div class="market-item">
+              <span class="score-label">大盤分數</span>
+              <strong class="market-value {{ market_result.score_color_class }}">{{ "%.1f"|format(market_result.score) }}</strong>
+            </div>
+            <div class="market-item">
+              <span class="score-label">大盤環境</span>
+              <strong class="market-value {{ market_result.score_color_class }}">{{ market_result.environment_label }}</strong>
+            </div>
+            <div class="market-item">
+              <span class="score-label">加權指數收盤</span>
+              <strong class="market-value">{{ "%.2f"|format(market_result.latest_close) }}</strong>
+            </div>
+            <div class="market-item">
+              <span class="score-label">大盤資料日期</span>
+              <strong class="market-value">{{ market_result.last_date }}</strong>
+            </div>
+          </div>
+          <div class="confidence-note">
+            <span class="score-label">訊號信心</span>
+            <p class="mb-0">{{ market_result.confidence_note }}</p>
+          </div>
+          <div class="relative-strength-panel">
+            <h3 class="h6 fw-bold mb-3">個股相對大盤強弱</h3>
+            <div class="relative-strength-grid">
+              <div class="market-item">
+                <span class="score-label">個股 20 日報酬率</span>
+                <strong class="market-value">
+                  {% if market_result.stock_return_20d is not none %}
+                    {{ "%+.2f"|format(market_result.stock_return_20d) }}%
+                  {% else %}
+                    --
+                  {% endif %}
+                </strong>
+              </div>
+              <div class="market-item">
+                <span class="score-label">大盤 20 日報酬率</span>
+                <strong class="market-value">
+                  {% if market_result.market_return_20d is not none %}
+                    {{ "%+.2f"|format(market_result.market_return_20d) }}%
+                  {% else %}
+                    --
+                  {% endif %}
+                </strong>
+              </div>
+              <div class="market-item">
+                <span class="score-label">相對強弱</span>
+                <strong class="market-value {{ market_result.relative_strength_color_class }}">
+                  {% if market_result.relative_strength is not none %}
+                    {{ "%+.2f"|format(market_result.relative_strength) }}%
+                  {% else %}
+                    --
+                  {% endif %}
+                </strong>
+              </div>
+              <div class="market-item">
+                <span class="score-label">相對強弱判斷</span>
+                <strong class="market-value {{ market_result.relative_strength_color_class }}">{{ market_result.relative_strength_label }}</strong>
+              </div>
+            </div>
+          </div>
+        {% endif %}
+      </section>
+
+      <section class="content-block mb-4">
+        <div class="d-flex flex-column flex-md-row justify-content-between gap-2 mb-3">
+          <div>
+            <h2 class="h5 fw-bold mb-1">收盤價與均線</h2>
+            <p class="text-secondary small mb-0">資料日期：{{ result.last_date }}</p>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="priceChart"></canvas>
+        </div>
+      </section>
+
+      <section class="row g-4">
+        <div class="col-12 col-lg-7">
+          <div class="content-block">
+            <h2 class="h5 fw-bold mb-3">各指標分數</h2>
+            <div class="table-responsive">
+              <table class="table align-middle">
+                <thead>
+                  <tr>
+                    <th>指標</th>
+                    <th>權重</th>
+                    <th>分數</th>
+                    <th>狀態</th>
+                    <th>原因</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for item in result.scores %}
+                    <tr>
+                      <td class="fw-semibold">{{ item.name }}</td>
+                      <td>{{ item.weight }}%</td>
+                      <td><span class="score-pill {{ item.color_class }}">{{ "%.1f"|format(item.score) }}</span></td>
+                      <td><span class="badge status-badge">{{ item.status }}</span></td>
+                      <td>{{ item.reason }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-12 col-lg-5">
+          <div class="content-block">
+            <h2 class="h5 fw-bold mb-3">技術分析說明</h2>
+            <ul class="reason-list">
+              {% for reason in result.reasons %}
+                <li>{{ reason }}</li>
+              {% endfor %}
+            </ul>
+            <hr>
+            <h3 class="h6 fw-bold mb-3">風險提醒</h3>
+            {% if result.penalty_reasons %}
+              <ul class="reason-list risk-list">
+                {% for reason in result.penalty_reasons %}
+                  <li>{{ reason }}</li>
+                {% endfor %}
+              </ul>
+            {% else %}
+              <p class="text-secondary small mb-0">目前未出現明顯技術面過熱扣分訊號</p>
+            {% endif %}
+            <hr>
+            <h3 class="h6 fw-bold mb-3">量價結構</h3>
+            <div class="volume-structure mb-3">
+              <div>
+                <span class="score-label">量價標籤</span>
+                <strong class="market-value {{ result.volume_price.volume_price_color_class }}">{{ result.volume_price.volume_price_label }}</strong>
+              </div>
+              <div>
+                <span class="score-label">量價分數</span>
+                <strong class="market-value {{ result.volume_price.volume_price_color_class }}">{{ "%.1f"|format(result.volume_price.volume_price_score) }}</strong>
+              </div>
+              <div>
+                <span class="score-label">VOL_RATIO</span>
+                <strong class="market-value">{{ "%.2f"|format(result.volume_price.vol_ratio) }} 倍</strong>
+              </div>
+            </div>
+            <p class="volume-reason mb-0">{{ result.volume_price.volume_price_reason }}</p>
+            <hr>
+            <dl class="row small mb-0">
+              <dt class="col-5">收盤價</dt>
+              <dd class="col-7">{{ "%.2f"|format(result.latest.Close) }}</dd>
+              <dt class="col-5">MA5 / MA10 / MA20</dt>
+              <dd class="col-7">{{ "%.2f"|format(result.latest.MA5) }} / {{ "%.2f"|format(result.latest.MA10) }} / {{ "%.2f"|format(result.latest.MA20) }}</dd>
+              <dt class="col-5">RSI</dt>
+              <dd class="col-7">{{ "%.2f"|format(result.latest.RSI) }}</dd>
+              <dt class="col-5">MACD</dt>
+              <dd class="col-7">{{ "%.2f"|format(result.latest.MACD) }}</dd>
+              <dt class="col-5">K / D</dt>
+              <dd class="col-7">{{ "%.2f"|format(result.latest.K) }} / {{ "%.2f"|format(result.latest.D) }}</dd>
+              <dt class="col-5">+DI / -DI / ADX</dt>
+              <dd class="col-7">{{ "%.2f"|format(result.latest.PLUS_DI) }} / {{ "%.2f"|format(result.latest.MINUS_DI) }} / {{ "%.2f"|format(result.latest.ADX) }}</dd>
+            </dl>
+          </div>
+        </div>
+      </section>
+
+      <section class="content-block backtest-panel mt-4">
+        <div class="d-flex flex-column flex-md-row justify-content-between gap-2 mb-3">
+          <div>
+            <h2 class="h5 fw-bold mb-1">BUY 訊號簡易回測</h2>
+            <p class="text-secondary small mb-0">統計選擇期間內 final_score >= 70 後，未來 5 / 10 / 20 日表現。</p>
+          </div>
+        </div>
+        <p class="backtest-note">
+          此回測為訊號品質統計：當歷史某日最終技術分數 >= 70 時，觀察未來 5 / 10 / 20 個交易日報酬。此結果不等於完整交易績效。
+        </p>
+
+        {% if backtest_error %}
+          <div class="alert alert-warning mb-0">{{ backtest_error }}</div>
+        {% elif backtest_result and backtest_result.signal_count > 0 %}
+          <div class="alert alert-info py-2">{{ backtest_result.sample_warning }}</div>
+          {% if backtest_result.abnormal_count > 0 %}
+            <div class="alert alert-warning py-2">部分回測訊號因疑似 ETF 分割、除權息或資料異常造成極端報酬，已排除不納入統計。</div>
+          {% endif %}
+          <div class="backtest-grid">
+            <div class="market-item">
+              <span class="score-label">BUY 訊號次數</span>
+              <strong class="market-value">{{ backtest_result.signal_count }}</strong>
+            </div>
+            <div class="market-item">
+              <span class="score-label">資料異常排除筆數</span>
+              <strong class="market-value">{{ backtest_result.abnormal_count }}</strong>
+            </div>
+            <div class="market-item">
+              <span class="score-label">未來 5 日平均報酬率</span>
+              <strong class="market-value">{{ "%+.2f"|format(backtest_result.avg_return_5d) }}%</strong>
+            </div>
+            <div class="market-item">
+              <span class="score-label">未來 10 日平均報酬率</span>
+              <strong class="market-value">{{ "%+.2f"|format(backtest_result.avg_return_10d) }}%</strong>
+            </div>
+            <div class="market-item">
+              <span class="score-label">未來 20 日平均報酬率</span>
+              <strong class="market-value">{{ "%+.2f"|format(backtest_result.avg_return_20d) }}%</strong>
+            </div>
+            <div class="market-item">
+              <span class="score-label">未來 5 日勝率</span>
+              <strong class="market-value">{{ "%.2f"|format(backtest_result.win_rate_5d) }}%</strong>
+            </div>
+            <div class="market-item">
+              <span class="score-label">未來 10 日勝率</span>
+              <strong class="market-value">{{ "%.2f"|format(backtest_result.win_rate_10d) }}%</strong>
+            </div>
+            <div class="market-item">
+              <span class="score-label">未來 20 日勝率</span>
+              <strong class="market-value">{{ "%.2f"|format(backtest_result.win_rate_20d) }}%</strong>
+            </div>
+            <div class="market-item">
+              <span class="score-label">未來 20 日最差報酬</span>
+              <strong class="market-value score-red">{{ "%+.2f"|format(backtest_result.max_loss_20d) }}%</strong>
+            </div>
+            <div class="market-item">
+              <span class="score-label">未來 20 日最大不利跌幅</span>
+              <strong class="market-value score-red">{{ "%+.2f"|format(backtest_result.max_adverse_return_20d) }}%</strong>
+            </div>
+          </div>
+          <p class="backtest-note mt-3 mb-0">目前回測未扣除手續費、證交稅與滑價，因此實際績效可能低於統計結果。</p>
+        {% elif backtest_result %}
+          {% if backtest_result.message %}
+            <p class="text-secondary mb-2">{{ backtest_result.message }}</p>
+          {% endif %}
+          <p class="text-secondary mb-2">資料異常排除筆數：{{ backtest_result.abnormal_count }}</p>
+          {% if backtest_result.abnormal_count > 0 %}
+            <div class="alert alert-warning py-2">部分回測訊號因疑似 ETF 分割、除權息或資料異常造成極端報酬，已排除不納入統計。</div>
+          {% endif %}
+          <p class="text-secondary mb-0">{{ backtest_result.sample_warning }}</p>
+        {% endif %}
+      </section>
+    {% endif %}
+
+    <footer class="disclaimer mt-4">
+      本系統僅供技術分析與學習參考，不構成投資建議。
+    </footer>
+  </main>
+
+  {% if result %}
+    <script>
+      const chartData = {{ result.chart_data|tojson }};
+      const ctx = document.getElementById("priceChart");
+
+      new Chart(ctx, {
+        type: "line",
+        data: {
+          labels: chartData.labels,
+          datasets: [
+            {
+              label: "收盤價",
+              data: chartData.close,
+              borderColor: "#172033",
+              backgroundColor: "#172033",
+              borderWidth: 2,
+              tension: 0.25,
+              pointRadius: 0
+            },
+            {
+              label: "MA5",
+              data: chartData.ma5,
+              borderColor: "#16a34a",
+              backgroundColor: "#16a34a",
+              borderWidth: 1.6,
+              tension: 0.25,
+              pointRadius: 0
+            },
+            {
+              label: "MA10",
+              data: chartData.ma10,
+              borderColor: "#2563eb",
+              backgroundColor: "#2563eb",
+              borderWidth: 1.6,
+              tension: 0.25,
+              pointRadius: 0
+            },
+            {
+              label: "MA20",
+              data: chartData.ma20,
+              borderColor: "#f97316",
+              backgroundColor: "#f97316",
+              borderWidth: 1.6,
+              tension: 0.25,
+              pointRadius: 0
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: {
+            intersect: false,
+            mode: "index"
+          },
+          plugins: {
+            legend: {
+              position: "bottom"
+            }
+          },
+          scales: {
+            x: {
+              ticks: {
+                maxTicksLimit: 8
+              },
+              grid: {
+                display: false
+              }
+            },
+            y: {
+              beginAtZero: false
+            }
+          }
+        }
+      });
+    </script>
+  {% endif %}
+</body>
+</html>
